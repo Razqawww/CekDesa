@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CekDesa</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  html { font-size: 18px; }
+  body { font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  .btn-focus:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 3px solid #0d9488; outline-offset: 2px;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(-10px) scale(.97);} to { opacity: 1; transform: none; } }
+  .pop { animation: pop .25s ease-out; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .fade { animation: fade .2s ease-out; }
+  .pb-nav { padding-bottom: 6.5rem; }
+  @media (min-width: 768px) { .pb-nav { padding-bottom: 2rem; } }
+</style>
+</head>
+<body class="bg-emerald-50 text-slate-800 min-h-screen">
+
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toast-root" class="fixed top-4 inset-x-0 z-[100] flex flex-col items-center gap-2 px-4 pointer-events-none"></div>
+
+<script>
+/* ===================== KONFIGURASI & UTILITAS ===================== */
+const STORAGE_KEY = 'rt04rw02_kampung_sejahtera_v1';
+const ADMIN_PIN = '123';
+
+const CATS = {
+  Pemasukan: ['Iuran Warga', 'Donasi', 'Saldo Awal', 'Lainnya'],
+  Pengeluaran: ['Keamanan', 'Kebersihan', 'Kegiatan', 'Fasilitas', 'Sosial', 'Lainnya']
+};
+const INFO_CATS = ['Kerja Bakti', 'Rapat Warga', 'Posyandu', 'Penting'];
+const ASP_CATS = ['Lingkungan', 'Keamanan', 'Fasilitas', 'Keuangan', 'Lainnya'];
+const STATUSES = ['Menunggu', 'Diproses', 'Selesai'];
+
+const INFO_STYLE = {
+  'Kerja Bakti': { badge: 'bg-amber-100 text-amber-900 border-amber-300', icon: '🧹', bar: 'bg-amber-400' },
+  'Rapat Warga': { badge: 'bg-sky-100 text-sky-900 border-sky-300', icon: '🗣️', bar: 'bg-sky-400' },
+  'Posyandu':    { badge: 'bg-pink-100 text-pink-900 border-pink-300', icon: '🩺', bar: 'bg-pink-400' },
+  'Penting':     { badge: 'bg-red-100 text-red-900 border-red-300', icon: '❗', bar: 'bg-red-500' }
+};
+const STATUS_STYLE = {
+  'Menunggu': 'bg-amber-100 text-amber-900 border-amber-300',
+  'Diproses': 'bg-sky-100 text-sky-900 border-sky-300',
+  'Selesai':  'bg-emerald-100 text-emerald-900 border-emerald-300'
+};
+
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayISO = () => iso(new Date());
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rp = n => 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(n || 0));
+const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtDate = (s, weekday = false) => parseISO(s).toLocaleDateString('id-ID', { weekday: weekday ? 'long' : undefined, day: 'numeric', month: 'long', year: 'numeric' });
+const fmtShort = s => parseISO(s).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+const monthKey = () => todayISO().slice(0, 7);
+
+function terbilang(n) {
+  const s = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+  const t = x => {
+    x = Math.floor(x);
+    if (x < 12) return s[x];
+    if (x < 20) return t(x - 10) + ' belas';
+    if (x < 100) return t(Math.floor(x / 10)) + ' puluh' + (x % 10 ? ' ' + t(x % 10) : '');
+    if (x < 200) return 'seratus' + (x % 100 ? ' ' + t(x % 100) : '');
+    if (x < 1000) return t(Math.floor(x / 100)) + ' ratus' + (x % 100 ? ' ' + t(x % 100) : '');
+    if (x < 2000) return 'seribu' + (x % 1000 ? ' ' + t(x % 1000) : '');
+    if (x < 1e6) return t(Math.floor(x / 1000)) + ' ribu' + (x % 1000 ? ' ' + t(x % 1000) : '');
+    if (x < 1e9) return t(Math.floor(x / 1e6)) + ' juta' + (x % 1e6 ? ' ' + t(x % 1e6) : '');
+    return t(Math.floor(x / 1e9)) + ' miliar' + (x % 1e9 ? ' ' + t(x % 1e9) : '');
+  };
+  return n === 0 ? 'nol' : t(n);
+}
+
+/* ===================== DATA AWAL (DUMMY) ===================== */
+function md(off, day) {
+  const n = new Date();
+  const base = new Date(n.getFullYear(), n.getMonth() + off, 1);
+  const last = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  let dd = Math.min(day, last);
+  if (off === 0) dd = Math.min(dd, n.getDate());
+  return iso(new Date(base.getFullYear(), base.getMonth(), dd));
+}
+function seedData() {
+  let i = 0;
+  const k = (tanggal, jenis, kategori, keterangan, nominal) => {
+    i++;
+    return { id: uid() + i, tanggal, jenis, kategori, keterangan, nominal, nota: `NT-${tanggal.slice(0, 4)}${tanggal.slice(5, 7)}-${String(i).padStart(3, '0')}` };
+  };
+  const kas = [
+    k(md(-2, 1), 'Pemasukan', 'Saldo Awal', 'Saldo kas awal periode kepengurusan', 4500000),
+    k(md(-1, 5), 'Pemasukan', 'Iuran Warga', 'Iuran keamanan & kebersihan (42 KK x Rp50.000)', 2100000),
+    k(md(-1, 6), 'Pengeluaran', 'Kebersihan', 'Honor petugas kebersihan & pengangkut sampah', 450000),
+    k(md(-1, 7), 'Pengeluaran', 'Keamanan', 'Honor petugas keamanan (satpam kampung)', 900000),
+    k(md(-1, 12), 'Pengeluaran', 'Sosial', 'Santunan warga yang sedang dirawat di rumah sakit', 300000),
+    k(md(-1, 20), 'Pengeluaran', 'Fasilitas', 'Perbaikan selokan depan Gang Melati', 650000),
+    k(md(0, 5), 'Pemasukan', 'Iuran Warga', 'Iuran keamanan & kebersihan (41 KK x Rp50.000)', 2050000),
+    k(md(0, 6), 'Pengeluaran', 'Kebersihan', 'Honor petugas kebersihan & pengangkut sampah', 450000),
+    k(md(0, 7), 'Pengeluaran', 'Keamanan', 'Honor petugas keamanan (satpam kampung)', 900000),
+    k(md(0, 8), 'Pemasukan', 'Donasi', 'Sumbangan sukarela Bapak H. Slamet untuk kegiatan RT', 500000),
+    k(md(0, 10), 'Pengeluaran', 'Keamanan', 'Token listrik & lampu Pos Ronda', 100000),
+    k(md(0, 14), 'Pengeluaran', 'Kegiatan', 'Konsumsi kerja bakti (teh, kopi, gorengan)', 275000),
+    k(md(0, 15), 'Pengeluaran', 'Fasilitas', 'Pembelian 4 lampu jalan LED beserta fitting', 320000)
+  ];
+  const pengumuman = [
+    { id: uid() + 'a', judul: 'Kerja Bakti Bersih Lingkungan', kategori: 'Kerja Bakti', tanggal: addDays(7), waktu: '07:00', lokasi: 'Berkumpul di Pos Ronda, Jalan Melati',
+      deskripsi: 'Mari bersama membersihkan selokan, memangkas ranting, dan merapikan taman lingkungan. Mohon membawa sapu, cangkul, atau peralatan kebersihan masing-masing. Teh dan gorengan disediakan oleh panitia.' },
+    { id: uid() + 'b', judul: 'Rapat Warga Bulanan', kategori: 'Rapat Warga', tanggal: addDays(2), waktu: '19:30', lokasi: 'Balai Warga RW 02',
+      deskripsi: 'Pembahasan laporan kas bulan ini, rencana perbaikan jalan gang, dan pengaturan jadwal ronda malam. Diharapkan hadir minimal satu perwakilan tiap keluarga.' },
+    { id: uid() + 'c', judul: 'Posyandu Balita & Lansia', kategori: 'Posyandu', tanggal: addDays(5), waktu: '08:30', lokasi: 'Balai Warga RW 02',
+      deskripsi: 'Penimbangan balita, imunisasi, serta pemeriksaan tekanan darah dan gula darah gratis untuk lansia. Jangan lupa membawa Kartu Menuju Sehat (KMS) atau buku KIA.' },
+    { id: uid() + 'd', judul: 'Pembaruan Data Kependudukan Warga', kategori: 'Penting', tanggal: addDays(10), waktu: '16:00', lokasi: 'Rumah Ketua RT 04 (Jl. Melati No. 7)',
+      deskripsi: 'Seluruh kepala keluarga diminta membawa fotokopi KK dan KTP terbaru untuk pendataan ulang. Warga baru atau yang pindah domisili wajib melapor kepada Ketua RT.' },
+    { id: uid() + 'e', judul: 'Jadwal Ronda Malam Pergantian Tahun', kategori: 'Penting', tanggal: addDays(11), waktu: '21:00', lokasi: 'Pos Ronda RT 04',
+      deskripsi: 'Untuk menjaga keamanan lingkungan, jadwal ronda ditambah satu regu. Daftar petugas ditempel di Pos Ronda. Mohon warga menitipkan kunci jika bepergian.' },
+    { id: uid() + 'f', judul: 'Senam Sehat Bersama Lansia', kategori: 'Posyandu', tanggal: addDays(-5), waktu: '06:00', lokasi: 'Lapangan RW 02',
+      deskripsi: 'Kegiatan senam pagi rutin bersama instruktur dari Puskesmas Kecamatan. Terima kasih atas partisipasi Bapak/Ibu.' }
+  ];
+  const aspirasi = [
+    { id: uid() + 'g', nama: 'Ibu Dewi', kategori: 'Fasilitas', tanggal: addDays(-9),
+      isi: 'Lampu jalan di tikungan Gang Melati dekat rumah nomor 14 mati sudah seminggu. Mohon segera diperbaiki karena rawan bagi anak-anak yang pulang mengaji.',
+      status: 'Selesai', tanggapan: 'Terima kasih Bu Dewi. Lampu sudah diganti dengan lampu LED baru (tercatat di kas, pembelian 4 lampu LED).' },
+    { id: uid() + 'h', nama: 'Anonim', kategori: 'Lingkungan', tanggal: addDays(-6),
+      isi: 'Ada tumpukan sampah di lahan kosong dekat Gang Kenanga. Mohon diberi papan larangan buang sampah dan dijadwalkan pembersihan.',
+      status: 'Diproses', tanggapan: 'Sudah kami catat. Akan dibahas pada kerja bakti dan rapat warga, serta papan larangan sedang dipesan.' },
+    { id: uid() + 'i', nama: 'Bapak Agus', kategori: 'Keamanan', tanggal: addDays(-3),
+      isi: 'Mohon jadwal ronda malam diatur lebih merata. Beberapa bapak merasa terlalu sering kebagian giliran, sementara yang lain jarang.',
+      status: 'Menunggu', tanggapan: '' },
+    { id: uid() + 'j', nama: 'Anonim', kategori: 'Keuangan', tanggal: addDays(-1),
+      isi: 'Usul agar laporan kas bulanan juga ditempel di papan pengumuman Pos Ronda supaya warga yang tidak membuka internet tetap bisa melihat.',
+      status: 'Menunggu', tanggapan: '' }
+  ];
+  return { kas, pengumuman, aspirasi };
+}
+
+/* ===================== PENYIMPANAN (AUTO-SAVE BERLAPIS) ===================== */
+// Lapis 1: localStorage  | Lapis 2: IndexedDB (salinan cadangan)
+// Lapis 3: permintaan "penyimpanan permanen" ke browser | Lapis 4 (opsional): auto-save ke file di perangkat
+const META_KEY = STORAGE_KEY + '_meta';
+const IDB_NAME = 'rt04rw02_store', IDB_STORE = 'kv';
+const FS_SUPPORTED = typeof window.showSaveFilePicker === 'function';
+const saveInfo = { time: null, persisted: null, fileState: 'off', fileName: '' }; // fileState: off | active | needperm
+let dirty = false, persistAsked = false, fileHandle = null, fileBusy = false, filePending = null;
+
+function validDB(d) { return !!d && Array.isArray(d.kas) && Array.isArray(d.pengumuman) && Array.isArray(d.aspirasi); }
+function readLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) { const d = JSON.parse(raw); if (validDB(d)) return d; }
+  } catch (e) {}
+  return null;
+}
+let db = readLocal();
+const hadLocal = !!db;
+if (!db) db = seedData();
+
+function idbOpen() {
+  return new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB tidak tersedia'));
+    const r = indexedDB.open(IDB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(IDB_STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function idbGet(key) {
+  return idbOpen().then(d => new Promise((res, rej) => {
+    const q = d.transaction(IDB_STORE).objectStore(IDB_STORE).get(key);
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  }));
+}
+function idbSet(key, val) {
+  return idbOpen().then(d => new Promise((res, rej) => {
+    const tx = d.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(val, key);
+    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+  }));
+}
+
+function fmtStamp(d) {
+  const same = d.toDateString() === new Date().toDateString();
+  const t = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return same ? t : `${d.getDate()} ${d.toLocaleDateString('id-ID', { month: 'short' })} ${t}`;
+}
+function saveBadgeText() { return '✅ Tersimpan otomatis' + (saveInfo.time ? ' · ' + fmtStamp(saveInfo.time) : ''); }
+function updateSaveBadge() { document.querySelectorAll('.save-badge').forEach(e => { e.textContent = saveBadgeText(); }); }
+function refreshBackupTab() { if (ui.mode === 'pengurus' && ui.atab === 'cadangan') render(); }
+
+function askPersist() {
+  if (persistAsked || !(navigator.storage && navigator.storage.persist)) return;
+  persistAsked = true;
+  navigator.storage.persist().then(p => { saveInfo.persisted = p; refreshBackupTab(); }).catch(() => {});
+}
+
+async function writeToFile(json) {
+  if (!fileHandle || saveInfo.fileState !== 'active') return;
+  filePending = json;
+  if (fileBusy) return;
+  fileBusy = true;
+  try {
+    while (filePending !== null) {
+      const j = filePending; filePending = null;
+      const w = await fileHandle.createWritable();
+      await w.write(j); await w.close();
+    }
+  } catch (e) {
+    filePending = null; saveInfo.fileState = 'needperm'; refreshBackupTab();
+    toast('Auto-save ke file terhenti. Buka tab Data & Cadangan untuk mengaktifkan lagi.', 'warn');
+  } finally { fileBusy = false; }
+}
+
+// Dipanggil setiap ada perubahan data: simpan langsung ke semua lapis.
+function saveDB() {
+  dirty = true;
+  const json = JSON.stringify(db);
+  let lsOk = true;
+  try { localStorage.setItem(STORAGE_KEY, json); localStorage.setItem(META_KEY, String(Date.now())); } catch (e) { lsOk = false; }
+  saveInfo.time = new Date();
+  updateSaveBadge();
+  idbSet('db', json).then(() => true, () => false).then(idbOk => {
+    if (!lsOk && !idbOk) toast('Gagal menyimpan: penyimpanan browser ditolak/penuh. Gunakan Unduh Cadangan.', 'err');
+  });
+  writeToFile(json);
+  askPersist();
+  return lsOk;
+}
+
+async function initStorage() {
+  try { if (navigator.storage && navigator.storage.persisted) saveInfo.persisted = await navigator.storage.persisted(); } catch (e) {}
+  try { const m = Number(localStorage.getItem(META_KEY)); if (m) saveInfo.time = new Date(m); } catch (e) {}
+  if (!hadLocal) {
+    // localStorage kosong: coba pulihkan dari salinan IndexedDB sebelum memakai data contoh
+    let restored = false;
+    try {
+      const j = await idbGet('db');
+      if (j && !dirty) { const d = JSON.parse(j); if (validDB(d)) { db = d; restored = true; } }
+    } catch (e) {}
+    if (restored) { saveDB(); render(); toast('Data dipulihkan dari cadangan internal browser'); }
+    else if (!dirty) saveDB();
+  } else if (!dirty) {
+    idbSet('db', JSON.stringify(db)).catch(() => {});
+  }
+  try {
+    const h = await idbGet('fileHandle');
+    if (h && FS_SUPPORTED && h.queryPermission) {
+      fileHandle = h; saveInfo.fileName = h.name;
+      const p = await h.queryPermission({ mode: 'readwrite' });
+      saveInfo.fileState = p === 'granted' ? 'active' : 'needperm';
+      if (p === 'granted') writeToFile(JSON.stringify(db));
+    }
+  } catch (e) {}
+  updateSaveBadge(); refreshBackupTab();
+}
+
+async function connectFile() {
+  try {
+    const h = await window.showSaveFilePicker({
+      suggestedName: 'data-rt04-rw02.json',
+      types: [{ description: 'Data RT/RW (JSON)', accept: { 'application/json': ['.json'] } }]
+    });
+    fileHandle = h; saveInfo.fileName = h.name; saveInfo.fileState = 'active';
+    try { await idbSet('fileHandle', h); } catch (e) {}
+    await writeToFile(JSON.stringify(db));
+    toast('Auto-save ke file aktif: ' + h.name);
+  } catch (e) {
+    if (e && e.name !== 'AbortError') toast('Tidak bisa memilih file penyimpanan', 'err');
+  }
+  render();
+}
+async function reactivateFile() {
+  try {
+    const p = await fileHandle.requestPermission({ mode: 'readwrite' });
+    if (p === 'granted') { saveInfo.fileState = 'active'; await writeToFile(JSON.stringify(db)); toast('Auto-save ke file aktif kembali'); }
+    else toast('Izin akses file ditolak', 'warn');
+  } catch (e) { toast('Gagal mengaktifkan izin file', 'err'); }
+  render();
+}
+function disconnectFile() {
+  fileHandle = null; saveInfo.fileState = 'off'; saveInfo.fileName = '';
+  idbSet('fileHandle', null).catch(() => {});
+  render(); toast('Auto-save ke file dimatikan');
+}
+
+function exportData() {
+  const payload = { app: 'rt04rw02', versi: 1, diekspor: new Date().toISOString(), kas: db.kas, pengumuman: db.pengumuman, aspirasi: db.aspirasi };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `cadangan-rt04-rw02-${todayISO()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast('Cadangan berhasil diunduh');
+}
+function importData(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!validDB(d)) throw new Error('format');
+      const clean = { kas: d.kas.filter(x => x && typeof x === 'object'), pengumuman: d.pengumuman.filter(x => x && typeof x === 'object'), aspirasi: d.aspirasi.filter(x => x && typeof x === 'object') };
+      askConfirm('Pulihkan data dari file?',
+        `File berisi ${clean.kas.length} transaksi, ${clean.pengumuman.length} pengumuman, ${clean.aspirasi.length} aspirasi. Data yang ada sekarang akan diganti.`,
+        () => { db = clean; ui.editKas = null; ui.editInfo = null; saveDB(); render(); toast('Data berhasil dipulihkan dari file'); },
+        'Ya, Pulihkan', '📥');
+    } catch (e) { toast('File tidak valid. Pilih file cadangan JSON dari website ini.', 'err'); }
+  };
+  r.onerror = () => toast('Gagal membaca file', 'err');
+  r.readAsText(file);
+}
+
+/* ===================== STATE TAMPILAN ===================== */
+const ui = {
+  mode: (() => { try { return sessionStorage.getItem('rt_mode') === 'pengurus' ? 'pengurus' : 'warga'; } catch (e) { return 'warga'; } })(),
+  tab: 'beranda',        // warga: beranda | kas | info | aspirasi
+  atab: 'kas',           // pengurus: kas | info | aspirasi
+  filter: 'semua',
+  editKas: null,
+  editInfo: null,
+  aspFilter: 'semua'
+};
+function setMode(m) { ui.mode = m; try { sessionStorage.setItem('rt_mode', m); } catch (e) {} }
+
+/* ===================== PERHITUNGAN ===================== */
+function totals() {
+  const mk = monthKey();
+  let masuk = 0, keluar = 0, masukBulan = 0, keluarBulan = 0;
+  db.kas.forEach(t => {
+    const n = Number(t.nominal) || 0;
+    if (t.jenis === 'Pemasukan') { masuk += n; if (t.tanggal.startsWith(mk)) masukBulan += n; }
+    else { keluar += n; if (t.tanggal.startsWith(mk)) keluarBulan += n; }
+  });
+  return { saldo: masuk - keluar, masuk, keluar, masukBulan, keluarBulan };
+}
+const sortedKas = () => [...db.kas].sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id.localeCompare(a.id));
+const isActiveInfo = p => p.tanggal >= todayISO();
+function sortedInfo() {
+  const t = todayISO();
+  const up = db.pengumuman.filter(p => p.tanggal >= t).sort((a, b) => (a.tanggal + a.waktu).localeCompare(b.tanggal + b.waktu));
+  const past = db.pengumuman.filter(p => p.tanggal < t).sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  return [...up, ...past];
+}
+const sortedAsp = () => [...db.aspirasi].sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id.localeCompare(a.id));
+function greeting() {
+  const h = new Date().getHours();
+  return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
+}
+function nextNota(tanggal) {
+  const ym = tanggal.slice(0, 4) + tanggal.slice(5, 7);
+  const n = db.kas.filter(t => t.tanggal.startsWith(tanggal.slice(0, 7))).length + 1;
+  let no = `NT-${ym}-${String(n).padStart(3, '0')}`, c = n;
+  while (db.kas.some(t => t.nota === no)) { c++; no = `NT-${ym}-${String(c).padStart(3, '0')}`; }
+  return no;
+}
+
+/* ===================== KOMPONEN KECIL ===================== */
+const badge = (text, cls) => `<span class="inline-block text-sm font-bold px-3 py-1 rounded-full border ${cls}">${esc(text)}</span>`;
+const inputCls = 'w-full rounded-xl border-2 border-slate-300 bg-white px-4 py-3 text-base focus:border-teal-600';
+const labelCls = 'block text-sm font-bold text-slate-700 mb-1';
+const btnPrimary = 'btn-focus inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-5 py-3 text-base shadow-sm transition';
+const btnGhost = 'btn-focus inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold px-4 py-2.5 text-base transition';
+const btnDanger = 'btn-focus inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold px-4 py-2.5 text-base transition';
+
+function toast(msg, type = 'ok') {
+  const root = document.getElementById('toast-root');
+  const el = document.createElement('div');
+  const color = type === 'warn' ? 'bg-amber-600' : type === 'err' ? 'bg-rose-600' : 'bg-emerald-700';
+  el.className = `pop pointer-events-auto ${color} text-white font-bold rounded-2xl shadow-xl px-5 py-3 max-w-md text-center`;
+  el.setAttribute('role', 'status');
+  el.textContent = (type === 'ok' ? '✅ ' : type === 'warn' ? '⚠️ ' : '❌ ') + msg;
+  root.appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2800);
+}
+
+function openModal(html, opts = {}) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="fade fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" data-act="modal-backdrop">
+      <div class="pop bg-white w-full ${opts.wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl" role="dialog" aria-modal="true">
+        ${html}
+      </div>
+    </div>`;
+  const f = root.querySelector('input,select,textarea');
+  if (f && opts.focus !== false) setTimeout(() => f.focus(), 50);
+}
+function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+let confirmCb = null;
+function askConfirm(title, text, cb, okLabel = 'Ya, Hapus', icon = '🗑️') {
+  confirmCb = cb;
+  openModal(`
+    <div class="p-6 text-center">
+      <div class="text-5xl mb-3">${icon}</div>
+      <h3 class="text-xl font-extrabold mb-2">${esc(title)}</h3>
+      <p class="text-slate-600 mb-6">${esc(text)}</p>
+      <div class="flex gap-3 justify-center">
+        <button class="${btnGhost}" data-act="modal-close">Batal</button>
+        <button class="${btnDanger}" data-act="confirm-yes">${esc(okLabel)}</button>
+      </div>
+    </div>`, { focus: false });
+}
+
+/* ===================== LAYOUT UTAMA ===================== */
+function headerHTML() {
+  const admin = ui.mode === 'pengurus';
+  return `
+  <header class="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 text-white shadow-lg sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="text-3xl bg-white/15 rounded-2xl w-12 h-12 flex items-center justify-center shrink-0">🏡</div>
+        <div class="min-w-0">
+          <h1 class="font-extrabold text-lg sm:text-xl leading-tight truncate">CekDesa</h1>
+        </div>
+      </div>
+      ${admin
+        ? `<button data-act="logout" class="btn-focus bg-white text-emerald-900 hover:bg-emerald-50 font-bold rounded-xl px-4 py-2.5 text-sm sm:text-base shrink-0">🚪 Keluar</button>`
+        : `<button data-act="login-open" class="btn-focus bg-white/15 hover:bg-white/25 border border-white/40 font-bold rounded-xl px-4 py-2.5 text-sm sm:text-base shrink-0">🔐 Login Pengurus</button>`}
+    </div>
+  </header>
+  ${admin ? `
+  <div class="bg-slate-900 text-white">
+    <div class="max-w-5xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <p class="font-bold text-sm sm:text-base"><span class="inline-block bg-amber-400 text-slate-900 rounded-md px-2 py-0.5 mr-2 text-xs sm:text-sm">MODE PENGURUS</span>Anda dapat menambah, mengubah, dan menghapus data.</p>
+      <span class="save-badge text-emerald-300 text-xs sm:text-sm font-bold">${saveBadgeText()}</span>
+      <button data-act="logout" class="btn-focus text-sm font-bold underline underline-offset-4 hover:text-amber-300">← Keluar / Kembali ke Tampilan Warga</button>
+    </div>
+  </div>` : ''}`;
+}
+
+function navHTML() {
+  const admin = ui.mode === 'pengurus';
+  const waiting = db.aspirasi.filter(a => a.status === 'Menunggu').length;
+  const items = admin
+    ? [['kas', '💰', 'Kelola Kas', 'Kas'], ['info', '📢', 'Kelola Pengumuman', 'Info'], ['aspirasi', '💬', 'Kritik & Saran', 'Saran'], ['cadangan', '💾', 'Data & Cadangan', 'Cadangan']]
+    : [['beranda', '🏠', 'Beranda', 'Beranda'], ['kas', '💰', 'Kas RT/RW', 'Kas'], ['info', '📢', 'Pengumuman', 'Info'], ['aspirasi', '💬', 'Kritik & Saran', 'Saran']];
+  const cur = admin ? ui.atab : ui.tab;
+  const act = admin ? 'atab' : 'tab';
+  return `
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white border-t-2 border-emerald-200 shadow-[0_-4px_16px_rgba(0,0,0,.08)] md:static md:border-0 md:shadow-none md:bg-transparent md:max-w-5xl md:mx-auto md:px-4 md:pt-5" aria-label="Menu utama">
+    <div class="flex md:gap-2 md:bg-white md:rounded-2xl md:p-2 md:shadow-sm md:border md:border-emerald-100">
+      ${items.map(([id, ic, label, short]) => {
+        const on = cur === id;
+        const cnt = admin && id === 'aspirasi' && waiting ? `<span class="absolute top-1 right-1/4 md:static md:ml-1 bg-rose-600 text-white text-xs font-extrabold rounded-full min-w-[1.4rem] h-[1.4rem] px-1 flex items-center justify-center">${waiting}</span>` : '';
+        return `<button data-act="${act}" data-id="${id}" aria-current="${on ? 'page' : 'false'}"
+          class="btn-focus relative flex-1 flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 py-2.5 md:py-3 md:rounded-xl font-bold transition ${on ? 'text-emerald-800 bg-emerald-100 md:bg-emerald-700 md:text-white' : 'text-slate-600 hover:bg-emerald-50'}">
+          <span class="text-2xl md:text-xl leading-none">${ic}</span>
+          <span class="text-xs md:hidden">${short}</span>
+          <span class="hidden md:inline text-base">${label}</span>
+          ${cnt}
+        </button>`;
+      }).join('')}
+    </div>
+  </nav>`;
+}
+
+function footerHTML() {
+  const admin = ui.mode === 'pengurus';
+  return `
+  <footer class="max-w-5xl mx-auto px-4 pb-6 text-center text-slate-600 text-sm">
+    <p class="font-bold">© ${new Date().getFullYear()} RT 04 / RW 02 Kampung Sejahtera</p>
+    <p class="save-badge text-emerald-800 font-bold text-xs mb-1">${saveBadgeText()}</p>
+    <p class="mb-2">Sekretariat: Balai Warga RW 02, Jl. Melati No. 12</p>
+    ${admin
+      ? `<button data-act="reset-demo" class="btn-focus underline underline-offset-4 font-bold text-slate-500 hover:text-rose-700">Reset data demo</button>`
+      : `<button data-act="login-open" class="btn-focus underline underline-offset-4 font-bold text-emerald-800 hover:text-emerald-950">🔐 Login Pengurus</button>`}
+  </footer>`;
+}
+
+function render(keepScroll = true) {
+  const y = window.scrollY;
+  const admin = ui.mode === 'pengurus';
+  let body = '';
+  if (admin) {
+    body = ui.atab === 'kas' ? adminKas() : ui.atab === 'info' ? adminInfo() : ui.atab === 'cadangan' ? adminBackup() : adminAsp();
+  } else {
+    body = ui.tab === 'beranda' ? wargaBeranda() : ui.tab === 'kas' ? wargaKas() : ui.tab === 'info' ? wargaInfo() : wargaAsp();
+  }
+  document.getElementById('app').innerHTML = `
+    ${headerHTML()}
+    ${navHTML().replace(/^/, '')}
+    <main class="max-w-5xl mx-auto px-4 py-5 pb-nav">${body}</main>
+    ${footerHTML()}
+    <div class="h-20 md:hidden"></div>`;
+  // Pada desktop, nav ditempatkan setelah header (static); pada mobile fixed di bawah.
+  if (keepScroll) window.scrollTo(0, y);
+}
+
+/* ===================== TAMPILAN WARGA ===================== */
+function statCard(icon, label, value, color, tabTarget) {
+  return `<button data-act="tab" data-id="${tabTarget}" class="btn-focus text-left bg-white rounded-2xl p-4 shadow-sm border border-emerald-100 hover:shadow-md hover:border-emerald-300 transition">
+    <div class="flex items-center gap-2 text-slate-600 font-bold text-sm mb-1"><span class="text-xl">${icon}</span>${label}</div>
+    <div class="text-xl sm:text-2xl font-extrabold ${color} break-words">${value}</div>
+  </button>`;
+}
+
+function infoCard(p, opts = {}) {
+  const st = INFO_STYLE[p.kategori] || INFO_STYLE['Penting'];
+  const past = !isActiveInfo(p);
+  return `
+  <article class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden ${past ? 'opacity-70' : ''}">
+    <div class="h-2 ${st.bar}"></div>
+    <div class="p-4 sm:p-5">
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        ${badge(st.icon + ' ' + p.kategori, st.badge)}
+        ${past ? badge('Sudah berlalu', 'bg-slate-100 text-slate-600 border-slate-300') : ''}
+      </div>
+      <h3 class="text-xl font-extrabold text-slate-900 mb-2">${esc(p.judul)}</h3>
+      <ul class="text-slate-700 space-y-1 mb-3 text-base">
+        <li>📅 <span class="font-bold">${fmtDate(p.tanggal, true)}</span></li>
+        <li>🕐 ${esc(p.waktu || '-')} WIB</li>
+        <li>📍 ${esc(p.lokasi || '-')}</li>
+      </ul>
+      ${opts.compact ? '' : `<p class="text-slate-700 whitespace-pre-line leading-relaxed">${esc(p.deskripsi)}</p>`}
+      ${opts.admin ? `
+        <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-100">
+          <button class="${btnGhost}" data-act="edit-info" data-id="${p.id}">✏️ Edit</button>
+          <button class="${btnDanger}" data-act="del-info" data-id="${p.id}">🗑️ Hapus</button>
+        </div>` : ''}
+    </div>
+  </article>`;
+}
+
+function wargaBeranda() {
+  const t = totals();
+  const aktif = db.pengumuman.filter(isActiveInfo);
+  const upcoming = [...aktif].sort((a, b) => (a.tanggal + a.waktu).localeCompare(b.tanggal + b.waktu)).slice(0, 2);
+  const bln = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  return `
+  <section class="bg-gradient-to-br from-emerald-600 to-teal-600 text-white rounded-3xl p-6 sm:p-8 shadow-lg mb-5">
+    <p class="text-emerald-100 font-bold">${greeting()}, Bapak/Ibu Warga 👋</p>
+    <h2 class="text-2xl sm:text-3xl font-extrabold mt-1 mb-2">Selamat datang di Website Informasi Warga</h2>
+    <p class="text-emerald-50 leading-relaxed">Pantau kas, baca pengumuman, dan sampaikan kritik serta saran. Semua terbuka dan transparan untuk kita bersama.</p>
+    
+  </section>
+
+  <h2 class="text-xl font-extrabold mb-3">📊 Ringkasan Kas & Info <span class="text-slate-500 text-base font-semibold">(${bln})</span></h2>
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+    ${statCard('💰', 'Saldo Kas Akhir', rp(t.saldo), 'text-emerald-700', 'kas')}
+    ${statCard('⬇️', 'Pemasukan Bulan Ini', rp(t.masukBulan), 'text-teal-700', 'kas')}
+    ${statCard('⬆️', 'Pengeluaran Bulan Ini', rp(t.keluarBulan), 'text-rose-700', 'kas')}
+    ${statCard('📢', 'Pengumuman Aktif', aktif.length + ' info', 'text-amber-700', 'info')}
+  </section>
+
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-xl font-extrabold">🗓️ Agenda Terdekat</h2>
+    <button data-act="tab" data-id="info" class="btn-focus font-bold text-emerald-800 underline underline-offset-4">Lihat semua →</button>
+  </div>
+  <section class="grid md:grid-cols-2 gap-4 mb-6">
+    ${upcoming.length ? upcoming.map(p => infoCard(p, { compact: true })).join('') : `<div class="md:col-span-2 bg-white rounded-2xl p-6 text-center text-slate-600 border border-dashed border-slate-300">Belum ada agenda yang akan datang.</div>`}
+  </section>
+
+  <h2 class="text-xl font-extrabold mb-3">⚡ Pintasan</h2>
+  <section class="grid sm:grid-cols-3 gap-3">
+    <button data-act="tab" data-id="kas" class="btn-focus bg-white rounded-2xl p-5 text-left shadow-sm border border-emerald-100 hover:border-emerald-400 transition"><div class="text-3xl mb-1">🧾</div><div class="font-extrabold text-lg">Lihat Kas RT/RW</div><div class="text-slate-600 text-sm">Riwayat pemasukan, pengeluaran & nota</div></button>
+    <button data-act="tab" data-id="info" class="btn-focus bg-white rounded-2xl p-5 text-left shadow-sm border border-emerald-100 hover:border-emerald-400 transition"><div class="text-3xl mb-1">📣</div><div class="font-extrabold text-lg">Pengumuman</div><div class="text-slate-600 text-sm">Kerja bakti, rapat, posyandu & info penting</div></button>
+    <button data-act="tab" data-id="aspirasi" class="btn-focus bg-white rounded-2xl p-5 text-left shadow-sm border border-emerald-100 hover:border-emerald-400 transition"><div class="text-3xl mb-1">✍️</div><div class="font-extrabold text-lg">Kirim Kritik & Saran</div><div class="text-slate-600 text-sm">Sampaikan aspirasi Anda untuk lingkungan</div></button>
+  </section>`;
+}
+
+function filterPills(current, act) {
+  const opts = [['semua', 'Semua'], ['Pemasukan', 'Pemasukan'], ['Pengeluaran', 'Pengeluaran']];
+  return `<div class="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter transaksi">
+    ${opts.map(([v, l]) => `<button data-act="${act}" data-id="${v}" aria-pressed="${current === v}" class="btn-focus rounded-full px-5 py-2.5 font-bold border-2 transition ${current === v ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-500'}">${l}</button>`).join('')}
+  </div>`;
+}
+
+function saldoSummary() {
+  const t = totals();
+  return `
+  <section class="grid sm:grid-cols-3 gap-3 mb-5">
+    <div class="sm:col-span-1 bg-gradient-to-br from-emerald-700 to-teal-700 text-white rounded-2xl p-5 shadow">
+      <div class="text-emerald-100 font-bold">Saldo Kas Saat Ini</div>
+      <div class="text-3xl font-extrabold mt-1">${rp(t.saldo)}</div>
+    </div>
+    <div class="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm">
+      <div class="text-slate-600 font-bold">Total Pemasukan</div>
+      <div class="text-2xl font-extrabold text-teal-700 mt-1">${rp(t.masuk)}</div>
+    </div>
+    <div class="bg-white rounded-2xl p-5 border border-rose-100 shadow-sm">
+      <div class="text-slate-600 font-bold">Total Pengeluaran</div>
+      <div class="text-2xl font-extrabold text-rose-700 mt-1">${rp(t.keluar)}</div>
+    </div>
+  </section>`;
+}
+
+function wargaKas() {
+  let list = sortedKas();
+  if (ui.filter !== 'semua') list = list.filter(t => t.jenis === ui.filter);
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">💰 Transparansi Kas RT/RW</h2>
+  <p class="text-slate-600 mb-4">Seluruh pemasukan dan pengeluaran kas dapat dilihat oleh warga. Data ini hanya dapat diubah oleh pengurus.</p>
+  ${saldoSummary()}
+  ${filterPills(ui.filter, 'filter')}
+  <section class="space-y-3">
+    ${list.length ? list.map(t => {
+      const masuk = t.jenis === 'Pemasukan';
+      return `
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+        <div class="flex justify-between gap-3 items-start">
+          <div class="min-w-0">
+            <p class="text-sm text-slate-500 font-semibold">${fmtDate(t.tanggal)}</p>
+            <p class="font-extrabold text-lg leading-snug my-1">${esc(t.keterangan)}</p>
+            ${badge(t.kategori, masuk ? 'bg-teal-100 text-teal-900 border-teal-300' : 'bg-rose-100 text-rose-900 border-rose-300')}
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-sm font-bold ${masuk ? 'text-teal-700' : 'text-rose-700'}">${masuk ? '⬇️ Masuk' : '⬆️ Keluar'}</div>
+            <div class="text-xl font-extrabold ${masuk ? 'text-emerald-700' : 'text-rose-700'}">${masuk ? '+' : '−'} ${rp(t.nominal)}</div>
+          </div>
+        </div>
+        <button data-act="nota" data-id="${t.id}" class="${btnGhost} mt-3 w-full sm:w-auto">🧾 Lihat Nota/Bukti</button>
+      </div>`;
+    }).join('') : `<div class="bg-white rounded-2xl p-8 text-center text-slate-600 border border-dashed border-slate-300">Belum ada transaksi.</div>`}
+  </section>`;
+}
+
+function wargaInfo() {
+  const list = sortedInfo();
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">📢 Pengumuman & Agenda Warga</h2>
+  <p class="text-slate-600 mb-4">Informasi kegiatan dan hal penting di lingkungan kita.</p>
+  <section class="grid md:grid-cols-2 gap-4">
+    ${list.length ? list.map(p => infoCard(p)).join('') : `<div class="md:col-span-2 bg-white rounded-2xl p-8 text-center text-slate-600 border border-dashed border-slate-300">Belum ada pengumuman.</div>`}
+  </section>`;
+}
+
+function aspCard(a, admin = false) {
+  return `
+  <article class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200">
+    <div class="flex flex-wrap items-center gap-2 mb-2">
+      ${badge(a.kategori, 'bg-slate-100 text-slate-800 border-slate-300')}
+      ${badge(a.status, STATUS_STYLE[a.status])}
+    </div>
+    <p class="text-sm text-slate-500 font-semibold mb-2">👤 ${esc(a.nama || 'Anonim')} · ${fmtDate(a.tanggal)}</p>
+    <p class="whitespace-pre-line leading-relaxed text-slate-800">${esc(a.isi)}</p>
+    ${!admin && a.tanggapan ? `
+      <div class="mt-3 rounded-xl bg-emerald-50 border-l-4 border-emerald-600 p-3">
+        <p class="text-sm font-extrabold text-emerald-900 mb-1">💬 Tanggapan Pengurus</p>
+        <p class="text-slate-800 whitespace-pre-line">${esc(a.tanggapan)}</p>
+      </div>` : ''}
+    ${!admin && !a.tanggapan ? `<p class="mt-3 text-sm text-slate-500 italic">Belum ada tanggapan dari pengurus.</p>` : ''}
+  </article>`;
+}
+
+function wargaAsp() {
+  const list = sortedAsp();
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">💬 Kritik & Saran Warga</h2>
+  <p class="text-slate-600 mb-4">Sampaikan masukan, laporan, atau aspirasi Anda. Pengurus akan menindaklanjuti dan memberi tanggapan.</p>
+  <form id="form-asp" class="bg-white rounded-2xl p-5 shadow-sm border border-emerald-100 mb-6 space-y-4" autocomplete="off">
+    <h3 class="text-lg font-extrabold">✍️ Tulis Masukan Baru</h3>
+    <div class="grid sm:grid-cols-2 gap-4">
+      <div>
+        <label class="${labelCls}" for="asp-nama">Nama (boleh dikosongkan)</label>
+        <input id="asp-nama" name="nama" maxlength="50" placeholder="Contoh: Ibu Rini" class="${inputCls}">
+        <label class="mt-2 flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+          <input type="checkbox" name="anonim" class="w-5 h-5 accent-emerald-700"> Kirim sebagai Anonim
+        </label>
+      </div>
+      <div>
+        <label class="${labelCls}" for="asp-kat">Kategori</label>
+        <select id="asp-kat" name="kategori" class="${inputCls}">
+          ${ASP_CATS.map(c => `<option>${c}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div>
+      <label class="${labelCls}" for="asp-isi">Isi Kritik / Saran / Laporan</label>
+      <textarea id="asp-isi" name="isi" rows="5" maxlength="600" required placeholder="Tuliskan dengan jelas, misalnya lokasi dan masalah yang dilihat..." class="${inputCls}"></textarea>
+      <p class="text-sm text-slate-500 mt-1">Maksimal 600 karakter. Kontak pribadi tidak ditampilkan kepada warga lain.</p>
+    </div>
+    <button type="submit" class="${btnPrimary} w-full sm:w-auto">📨 Kirim Kritik & Saran</button>
+  </form>
+
+  <h3 class="text-xl font-extrabold mb-3">📋 Riwayat Aspirasi Warga <span class="text-slate-500 text-base font-semibold">(${list.length})</span></h3>
+  <section class="space-y-4">
+    ${list.length ? list.map(a => aspCard(a)).join('') : `<div class="bg-white rounded-2xl p-8 text-center text-slate-600 border border-dashed border-slate-300">Belum ada aspirasi masuk. Jadilah yang pertama!</div>`}
+  </section>`;
+}
+
+/* ===================== TAMPILAN PENGURUS ===================== */
+function catOptions(jenis, selected) {
+  return CATS[jenis].map(c => `<option ${c === selected ? 'selected' : ''}>${c}</option>`).join('');
+}
+
+function adminKas() {
+  const e = ui.editKas ? db.kas.find(t => t.id === ui.editKas) : null;
+  const v = e || { tanggal: todayISO(), jenis: 'Pemasukan', kategori: '', keterangan: '', nominal: '', nota: '' };
+  const list = sortedKas();
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">💰 Kelola Kas RT/RW</h2>
+  <p class="text-slate-600 mb-4">Perubahan langsung terlihat oleh warga dan saldo otomatis dihitung ulang.</p>
+  ${saldoSummary()}
+
+  <form id="form-kas" class="bg-white rounded-2xl p-5 shadow-sm border-2 ${e ? 'border-amber-400' : 'border-emerald-200'} mb-6 space-y-4" autocomplete="off">
+    <h3 class="text-lg font-extrabold">${e ? '✏️ Edit Transaksi' : '➕ Tambah Transaksi Baru'}</h3>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div><label class="${labelCls}" for="k-tgl">Tanggal</label><input id="k-tgl" type="date" name="tanggal" required value="${esc(v.tanggal)}" class="${inputCls}"></div>
+      <div><label class="${labelCls}" for="k-jenis">Jenis</label>
+        <select id="k-jenis" name="jenis" class="${inputCls}">
+          <option ${v.jenis === 'Pemasukan' ? 'selected' : ''}>Pemasukan</option>
+          <option ${v.jenis === 'Pengeluaran' ? 'selected' : ''}>Pengeluaran</option>
+        </select></div>
+      <div><label class="${labelCls}" for="k-kat">Kategori</label>
+        <select id="k-kat" name="kategori" class="${inputCls}">${catOptions(v.jenis, v.kategori)}</select></div>
+      <div><label class="${labelCls}" for="k-nom">Nominal (Rp)</label><input id="k-nom" type="number" name="nominal" min="1" step="1" required value="${esc(v.nominal)}" placeholder="250000" class="${inputCls}"></div>
+    </div>
+    <div class="grid sm:grid-cols-3 gap-4">
+      <div class="sm:col-span-2"><label class="${labelCls}" for="k-ket">Keterangan</label><input id="k-ket" name="keterangan" required maxlength="140" value="${esc(v.keterangan)}" placeholder="Contoh: Honor petugas kebersihan" class="${inputCls}"></div>
+      <div><label class="${labelCls}" for="k-nota">No. Nota <span class="font-normal text-slate-500">(kosong = otomatis)</span></label><input id="k-nota" name="nota" maxlength="30" value="${esc(v.nota)}" placeholder="NT-202612-014" class="${inputCls}"></div>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <button type="submit" class="${btnPrimary}">${e ? '💾 Simpan Perubahan' : '➕ Tambah Transaksi'}</button>
+      ${e ? `<button type="button" data-act="cancel-kas" class="${btnGhost}">Batal Edit</button>` : ''}
+    </div>
+  </form>
+
+  <h3 class="text-xl font-extrabold mb-3">📒 Daftar Transaksi <span class="text-slate-500 text-base font-semibold">(${list.length})</span></h3>
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+    <table class="w-full text-left min-w-[720px]">
+      <thead class="bg-emerald-50 text-emerald-900 text-sm">
+        <tr><th class="p-3">Tanggal</th><th class="p-3">Keterangan</th><th class="p-3">Kategori</th><th class="p-3 text-right">Nominal</th><th class="p-3 text-center">Aksi</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        ${list.map(t => {
+          const masuk = t.jenis === 'Pemasukan';
+          return `<tr class="${ui.editKas === t.id ? 'bg-amber-50' : 'hover:bg-slate-50'}">
+            <td class="p-3 whitespace-nowrap text-sm font-semibold">${fmtShort(t.tanggal)}</td>
+            <td class="p-3"><div class="font-bold">${esc(t.keterangan)}</div><div class="text-xs text-slate-500">Nota: ${esc(t.nota || '-')}</div></td>
+            <td class="p-3">${badge(t.kategori, masuk ? 'bg-teal-100 text-teal-900 border-teal-300' : 'bg-rose-100 text-rose-900 border-rose-300')}</td>
+            <td class="p-3 text-right font-extrabold whitespace-nowrap ${masuk ? 'text-emerald-700' : 'text-rose-700'}">${masuk ? '+' : '−'} ${rp(t.nominal)}</td>
+            <td class="p-3"><div class="flex gap-2 justify-center">
+              <button data-act="edit-kas" data-id="${t.id}" class="btn-focus rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3 py-2 text-sm" aria-label="Edit">✏️ Edit</button>
+              <button data-act="del-kas" data-id="${t.id}" class="btn-focus rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold px-3 py-2 text-sm" aria-label="Hapus">🗑️ Hapus</button>
+            </div></td>
+          </tr>`;
+        }).join('') || `<tr><td colspan="5" class="p-8 text-center text-slate-500">Belum ada transaksi.</td></tr>`}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function adminInfo() {
+  const e = ui.editInfo ? db.pengumuman.find(p => p.id === ui.editInfo) : null;
+  const v = e || { judul: '', kategori: 'Kerja Bakti', tanggal: addDays(1), waktu: '08:00', lokasi: '', deskripsi: '' };
+  const list = sortedInfo();
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">📢 Kelola Pengumuman</h2>
+  <p class="text-slate-600 mb-4">Pengumuman yang Anda simpan langsung tampil di halaman warga.</p>
+  <form id="form-info" class="bg-white rounded-2xl p-5 shadow-sm border-2 ${e ? 'border-amber-400' : 'border-emerald-200'} mb-6 space-y-4" autocomplete="off">
+    <h3 class="text-lg font-extrabold">${e ? '✏️ Edit Pengumuman' : '➕ Tambah Pengumuman Baru'}</h3>
+    <div class="grid sm:grid-cols-3 gap-4">
+      <div class="sm:col-span-2"><label class="${labelCls}" for="i-judul">Judul</label><input id="i-judul" name="judul" required maxlength="100" value="${esc(v.judul)}" placeholder="Contoh: Kerja Bakti Akhir Bulan" class="${inputCls}"></div>
+      <div><label class="${labelCls}" for="i-kat">Kategori</label>
+        <select id="i-kat" name="kategori" class="${inputCls}">${INFO_CATS.map(c => `<option ${c === v.kategori ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+    </div>
+    <div class="grid sm:grid-cols-3 gap-4">
+      <div><label class="${labelCls}" for="i-tgl">Tanggal</label><input id="i-tgl" type="date" name="tanggal" required value="${esc(v.tanggal)}" class="${inputCls}"></div>
+      <div><label class="${labelCls}" for="i-wkt">Waktu</label><input id="i-wkt" type="time" name="waktu" required value="${esc(v.waktu)}" class="${inputCls}"></div>
+      <div><label class="${labelCls}" for="i-lok">Lokasi</label><input id="i-lok" name="lokasi" required maxlength="100" value="${esc(v.lokasi)}" placeholder="Balai Warga RW 02" class="${inputCls}"></div>
+    </div>
+    <div><label class="${labelCls}" for="i-desk">Deskripsi</label><textarea id="i-desk" name="deskripsi" rows="4" required maxlength="800" class="${inputCls}" placeholder="Tuliskan detail kegiatan atau pengumuman...">${esc(v.deskripsi)}</textarea></div>
+    <div class="flex flex-wrap gap-3">
+      <button type="submit" class="${btnPrimary}">${e ? '💾 Simpan Perubahan' : '➕ Tambah Pengumuman'}</button>
+      ${e ? `<button type="button" data-act="cancel-info" class="${btnGhost}">Batal Edit</button>` : ''}
+    </div>
+  </form>
+  <h3 class="text-xl font-extrabold mb-3">📋 Daftar Pengumuman <span class="text-slate-500 text-base font-semibold">(${list.length})</span></h3>
+  <section class="grid md:grid-cols-2 gap-4">
+    ${list.map(p => infoCard(p, { admin: true })).join('') || `<div class="md:col-span-2 bg-white rounded-2xl p-8 text-center text-slate-600 border border-dashed border-slate-300">Belum ada pengumuman.</div>`}
+  </section>`;
+}
+
+function adminAsp() {
+  let list = sortedAsp();
+  if (ui.aspFilter !== 'semua') list = list.filter(a => a.status === ui.aspFilter);
+  const count = s => db.aspirasi.filter(a => a.status === s).length;
+  const pills = [['semua', `Semua (${db.aspirasi.length})`], ...STATUSES.map(s => [s, `${s} (${count(s)})`])];
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">💬 Kelola Kritik & Saran Warga</h2>
+  <p class="text-slate-600 mb-4">Ubah status tindak lanjut dan tulis tanggapan agar warga tahu laporan mereka diperhatikan.</p>
+  <div class="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter status">
+    ${pills.map(([v, l]) => `<button data-act="asp-filter" data-id="${v}" aria-pressed="${ui.aspFilter === v}" class="btn-focus rounded-full px-5 py-2.5 font-bold border-2 transition ${ui.aspFilter === v ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-500'}">${l}</button>`).join('')}
+  </div>
+  <section class="space-y-4">
+    ${list.map(a => `
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden" data-asp="${a.id}">
+        <div class="p-4 sm:p-5">${aspCard(a, true).replace(/^\s*<article[^>]*>|<\/article>\s*$/g, '')}</div>
+        <div class="bg-slate-50 border-t border-slate-200 p-4 sm:p-5 space-y-3">
+          <div class="grid sm:grid-cols-3 gap-3">
+            <div><label class="${labelCls}">Status Tindak Lanjut</label>
+              <select data-field="status" class="${inputCls}">${STATUSES.map(s => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+            <div class="sm:col-span-2"><label class="${labelCls}">Tanggapan Pengurus</label>
+              <textarea data-field="tanggapan" rows="2" maxlength="400" placeholder="Tulis tanggapan untuk warga..." class="${inputCls}">${esc(a.tanggapan)}</textarea></div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button data-act="asp-save" data-id="${a.id}" class="${btnPrimary}">💾 Simpan Tanggapan</button>
+            <button data-act="asp-del" data-id="${a.id}" class="${btnDanger}">🗑️ Hapus Laporan</button>
+          </div>
+        </div>
+      </div>`).join('') || `<div class="bg-white rounded-2xl p-8 text-center text-slate-600 border border-dashed border-slate-300">Tidak ada laporan pada filter ini.</div>`}
+  </section>`;
+}
+
+function adminBackup() {
+  const fs = saveInfo.fileState;
+  const persistTxt = saveInfo.persisted === true ? '🔒 Terkunci — tidak dihapus otomatis oleh browser'
+    : saveInfo.persisted === false ? 'Standar — bisa terhapus bila memori perangkat penuh atau data browser dibersihkan'
+    : 'Belum diketahui';
+  let fileBox;
+  if (!FS_SUPPORTED) {
+    fileBox = `<p class="text-slate-600">Fitur ini hanya ada di <b>Chrome / Edge versi komputer</b>. Di HP atau browser lain, gunakan <b>Unduh Cadangan</b> di bawah secara berkala.</p>`;
+  } else if (fs === 'active') {
+    fileBox = `<div class="rounded-xl bg-emerald-50 border border-emerald-300 p-3 mb-3 font-bold text-emerald-900">✅ Aktif — setiap perubahan otomatis ditulis ke file <span class="underline">${esc(saveInfo.fileName)}</span></div>
+      <button data-act="file-off" class="${btnGhost}">Putuskan Auto-save File</button>`;
+  } else if (fs === 'needperm') {
+    fileBox = `<div class="rounded-xl bg-amber-50 border border-amber-300 p-3 mb-3 font-bold text-amber-900">⚠️ File <span class="underline">${esc(saveInfo.fileName)}</span> perlu diizinkan lagi (browser meminta izin setiap kali dibuka ulang).</div>
+      <div class="flex flex-wrap gap-2"><button data-act="file-reactivate" class="${btnPrimary}">🔓 Aktifkan Kembali</button><button data-act="file-off" class="${btnGhost}">Putuskan</button></div>`;
+  } else {
+    fileBox = `<p class="text-slate-600 mb-3">Pilih satu file di komputer/laptop (misalnya di folder Dokumen atau Google Drive). Setelah itu setiap perubahan otomatis ikut tertulis ke file tersebut sehingga data punya salinan di luar browser.</p>
+      <button data-act="file-connect" class="${btnPrimary}">📁 Pilih File Penyimpanan</button>`;
+  }
+  return `
+  <h2 class="text-2xl font-extrabold mb-1">💾 Data & Cadangan</h2>
+  <p class="text-slate-600 mb-4">Semua perubahan disimpan otomatis. Di halaman ini Anda bisa memeriksa status dan membuat cadangan tambahan.</p>
+
+  <section class="bg-white rounded-2xl p-5 shadow-sm border-2 border-emerald-200 mb-4">
+    <h3 class="text-lg font-extrabold mb-2">✅ Status Penyimpanan Otomatis</h3>
+    <ul class="space-y-1.5 text-slate-700">
+      <li>🕒 Terakhir disimpan: <b class="save-badge-time">${saveInfo.time ? esc(fmtStamp(saveInfo.time)) : '-'}</b></li>
+      <li>📦 Lokasi: penyimpanan browser (localStorage) + salinan cadangan (IndexedDB)</li>
+      <li>🛡️ Perlindungan: ${persistTxt}</li>
+      <li>📊 Isi data: <b>${db.kas.length}</b> transaksi · <b>${db.pengumuman.length}</b> pengumuman · <b>${db.aspirasi.length}</b> aspirasi</li>
+    </ul>
+    <p class="text-slate-600 text-sm mt-3">Data tetap ada walaupun halaman ditutup atau perangkat dimatikan, selama Anda memakai browser dan perangkat yang sama dan tidak memakai mode penyamaran (incognito) atau membersihkan data browser.</p>
+  </section>
+
+  <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 mb-4">
+    <h3 class="text-lg font-extrabold mb-2">📁 Auto-save ke File di Perangkat <span class="text-sm font-semibold text-slate-500">(opsional, komputer)</span></h3>
+    ${fileBox}
+  </section>
+
+  <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 mb-4">
+    <h3 class="text-lg font-extrabold mb-2">📤 Cadangan Manual</h3>
+    <p class="text-slate-600 mb-3">Unduh seluruh data sebagai satu file, atau pulihkan dari file cadangan (misalnya saat pindah HP/komputer).</p>
+    <div class="flex flex-wrap gap-3">
+      <button data-act="export" class="${btnPrimary}">⬇️ Unduh Cadangan (.json)</button>
+      <button data-act="import-open" class="${btnGhost}">⬆️ Pulihkan dari File</button>
+      <input id="import-file" type="file" accept=".json,application/json" class="hidden">
+    </div>
+  </section>
+
+  <section class="rounded-2xl p-5 bg-sky-50 border border-sky-200 text-sky-900">
+    <h3 class="text-lg font-extrabold mb-1">ℹ️ Penting: data tersimpan per perangkat</h3>
+    <p>Karena ini prototipe tanpa server, data hanya tersimpan di browser perangkat yang dipakai. Perubahan pengurus <b>belum otomatis muncul</b> di HP warga lain. Untuk berbagi data ke semua warga secara langsung, website perlu dihubungkan ke database online (misalnya Firebase atau Supabase).</p>
+  </section>`;
+}
+
+/* ===================== MODAL: NOTA & LOGIN ===================== */
+function showNota(id) {
+  const t = db.kas.find(x => x.id === id);
+  if (!t) return;
+  const masuk = t.jenis === 'Pemasukan';
+  openModal(`
+    <div class="p-5 sm:p-6">
+      <div class="flex justify-between items-start mb-3">
+        <h3 class="text-lg font-extrabold">🧾 Nota / Bukti Kas</h3>
+        <button data-act="modal-close" class="btn-focus text-2xl leading-none px-2 text-slate-500 hover:text-slate-900" aria-label="Tutup">✕</button>
+      </div>
+      <div class="border-2 border-dashed border-slate-400 rounded-xl p-5 bg-amber-50/60 font-mono text-[0.92rem] text-slate-800">
+        <div class="text-center border-b-2 border-slate-400 pb-3 mb-3">
+          <div class="font-extrabold text-lg tracking-wide">KWITANSI</div>
+          <div class="font-bold">RT 04 / RW 02 Kampung Sejahtera</div>
+          <div class="text-xs">Balai Warga RW 02, Jl. Melati No. 12</div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="flex justify-between gap-2"><span>No. Nota</span><b class="text-right">${esc(t.nota || '-')}</b></div>
+          <div class="flex justify-between gap-2"><span>Tanggal</span><b class="text-right">${fmtDate(t.tanggal)}</b></div>
+          <div class="flex justify-between gap-2"><span>Jenis</span><b>${esc(t.jenis)} — ${esc(t.kategori)}</b></div>
+          <div class="pt-2">${masuk ? 'Telah diterima dari warga untuk:' : 'Telah dibayarkan untuk:'}</div>
+          <div class="font-bold">${esc(t.keterangan)}</div>
+          <div class="pt-2">Terbilang:</div>
+          <div class="italic capitalize">${esc(terbilang(Number(t.nominal) || 0))} rupiah</div>
+        </div>
+        <div class="mt-3 pt-3 border-t-2 border-slate-400 text-center">
+          <div class="text-2xl font-extrabold">${rp(t.nominal)}</div>
+        </div>
+        <div class="flex justify-between mt-5 text-center text-xs">
+          <div><div class="mb-8">Ketua RT 04</div><div class="font-bold underline">Hartono Wibowo</div></div>
+          <div><div class="mb-8">Bendahara</div><div class="font-bold underline">Sri Wahyuni</div></div>
+        </div>
+      </div>
+      <p class="text-xs text-slate-500 mt-3 text-center">*Nota ini adalah simulasi untuk keperluan prototipe.</p>
+      <button data-act="modal-close" class="${btnPrimary} w-full mt-4">Tutup</button>
+    </div>`, { focus: false });
+}
+
+function showLogin(err = false) {
+  openModal(`
+    <form id="form-login" class="p-6" autocomplete="off">
+      <div class="text-center mb-4">
+        <div class="text-5xl mb-2">🔐</div>
+        <h3 class="text-xl font-extrabold">Login Pengurus</h3>
+        <p class="text-slate-600 text-sm">Khusus pengurus RT/RW untuk mengelola data.</p>
+      </div>
+      <label class="${labelCls}" for="pin">PIN / Password</label>
+      <input id="pin" name="pin" type="password" inputmode="text" required placeholder="Masukkan PIN" class="${inputCls} ${err ? 'border-rose-500' : ''}">
+      ${err ? `<p class="text-rose-700 font-bold text-sm mt-2" role="alert">PIN salah. Silakan coba lagi.</p>` : ''}
+      <div class="flex gap-3 mt-5">
+        <button type="button" data-act="modal-close" class="${btnGhost} flex-1">Batal</button>
+        <button type="submit" class="${btnPrimary} flex-1">Masuk</button>
+      </div>
+    </form>`);
+}
+
+/* ===================== EVENT HANDLER ===================== */
+document.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act, id = el.dataset.id;
+  const goTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  switch (act) {
+    case 'modal-backdrop': if (ev.target === el) closeModal(); break;
+    case 'modal-close': closeModal(); break;
+    case 'confirm-yes': { const cb = confirmCb; confirmCb = null; closeModal(); if (cb) cb(); break; }
+    case 'login-open': showLogin(); break;
+    case 'logout':
+      setMode('warga'); ui.editKas = null; ui.editInfo = null; render(false); goTop();
+      toast('Anda keluar dari Mode Pengurus'); break;
+    case 'tab': ui.tab = id; render(false); window.scrollTo(0, 0); break;
+    case 'atab': ui.atab = id; ui.editKas = null; ui.editInfo = null; render(false); window.scrollTo(0, 0); break;
+    case 'filter': ui.filter = id; render(); break;
+    case 'asp-filter': ui.aspFilter = id; render(); break;
+    case 'nota': showNota(id); break;
+
+    // --- Kas ---
+    case 'edit-kas': ui.editKas = id; render(); document.getElementById('form-kas')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
+    case 'cancel-kas': ui.editKas = null; render(); break;
+    case 'del-kas': {
+      const t = db.kas.find(x => x.id === id); if (!t) break;
+      askConfirm('Hapus transaksi ini?', `"${t.keterangan}" sebesar ${rp(t.nominal)} akan dihapus dan saldo dihitung ulang.`, () => {
+        db.kas = db.kas.filter(x => x.id !== id);
+        if (ui.editKas === id) ui.editKas = null;
+        saveDB(); render(); toast('Transaksi berhasil dihapus');
+      }); break;
+    }
+
+    // --- Pengumuman ---
+    case 'edit-info': ui.editInfo = id; render(); document.getElementById('form-info')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); break;
+    case 'cancel-info': ui.editInfo = null; render(); break;
+    case 'del-info': {
+      const p = db.pengumuman.find(x => x.id === id); if (!p) break;
+      askConfirm('Hapus pengumuman ini?', `"${p.judul}" tidak akan tampil lagi di halaman warga.`, () => {
+        db.pengumuman = db.pengumuman.filter(x => x.id !== id);
+        if (ui.editInfo === id) ui.editInfo = null;
+        saveDB(); render(); toast('Pengumuman berhasil dihapus');
+      }); break;
+    }
+
+    // --- Aspirasi ---
+    case 'asp-save': {
+      const card = el.closest('[data-asp]');
+      const a = db.aspirasi.find(x => x.id === id); if (!a || !card) break;
+      a.status = card.querySelector('[data-field="status"]').value;
+      a.tanggapan = card.querySelector('[data-field="tanggapan"]').value.trim();
+      saveDB(); render(); toast('Tindak lanjut laporan diperbarui'); break;
+    }
+    case 'asp-del': {
+      const a = db.aspirasi.find(x => x.id === id); if (!a) break;
+      askConfirm('Hapus laporan warga ini?', `Laporan dari ${a.nama || 'Anonim'} (${a.kategori}) akan dihapus permanen.`, () => {
+        db.aspirasi = db.aspirasi.filter(x => x.id !== id);
+        saveDB(); render(); toast('Laporan berhasil dihapus');
+      }); break;
+    }
+
+    case 'file-connect': connectFile(); break;
+    case 'file-reactivate': reactivateFile(); break;
+    case 'file-off': disconnectFile(); break;
+    case 'export': exportData(); break;
+    case 'import-open': document.getElementById('import-file')?.click(); break;
+
+    case 'reset-demo':
+      askConfirm('Reset data demo?', 'Semua data (kas, pengumuman, aspirasi) akan dikembalikan ke data contoh awal.', () => {
+        db = seedData(); saveDB(); ui.editKas = null; ui.editInfo = null; render(); toast('Data demo dikembalikan ke awal');
+      }, 'Ya, Reset'); break;
+  }
+});
+
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'import-file') {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (f && ui.mode === 'pengurus') importData(f);
+    return;
+  }
+  if (ev.target.name === 'jenis' && ev.target.closest('#form-kas')) {
+    const sel = document.getElementById('k-kat');
+    sel.innerHTML = catOptions(ev.target.value, '');
+  }
+  if (ev.target.name === 'anonim' && ev.target.closest('#form-asp')) {
+    const n = document.getElementById('asp-nama');
+    n.disabled = ev.target.checked; if (ev.target.checked) n.value = '';
+    n.classList.toggle('bg-slate-100', ev.target.checked);
+  }
+});
+
+document.addEventListener('submit', ev => {
+  const form = ev.target;
+  ev.preventDefault();
+  const fd = new FormData(form);
+
+  if (form.id === 'form-login') {
+    if ((fd.get('pin') || '').trim() === ADMIN_PIN) {
+      setMode('pengurus'); closeModal(); render(false); window.scrollTo(0, 0); askPersist();
+      toast('Login berhasil. Selamat datang, Pengurus!');
+    } else { showLogin(true); }
+    return;
+  }
+
+  if (form.id === 'form-asp') {
+    const isi = (fd.get('isi') || '').trim();
+    if (isi.length < 10) { toast('Isi masukan minimal 10 karakter', 'warn'); return; }
+    const anon = fd.get('anonim') === 'on';
+    const nama = anon ? 'Anonim' : ((fd.get('nama') || '').trim() || 'Anonim');
+    db.aspirasi.unshift({ id: uid(), nama, kategori: fd.get('kategori'), isi, tanggal: todayISO(), status: 'Menunggu', tanggapan: '' });
+    saveDB(); render(); toast('Kritik & saran terkirim. Terima kasih!');
+    return;
+  }
+
+  if (ui.mode !== 'pengurus') return; // keamanan tambahan: hanya pengurus yang boleh mengubah data
+
+  if (form.id === 'form-kas') {
+    const nominal = Number(fd.get('nominal'));
+    if (!(nominal > 0)) { toast('Nominal harus lebih dari 0', 'warn'); return; }
+    const data = {
+      tanggal: fd.get('tanggal'), jenis: fd.get('jenis'), kategori: fd.get('kategori'),
+      keterangan: (fd.get('keterangan') || '').trim(), nominal: Math.round(nominal),
+      nota: (fd.get('nota') || '').trim()
+    };
+    if (ui.editKas) {
+      const t = db.kas.find(x => x.id === ui.editKas);
+      if (t) { Object.assign(t, data); if (!t.nota) t.nota = nextNota(t.tanggal); }
+      ui.editKas = null; saveDB(); render(); toast('Transaksi berhasil diperbarui');
+    } else {
+      if (!data.nota) data.nota = nextNota(data.tanggal);
+      db.kas.push({ id: uid(), ...data });
+      saveDB(); render(); toast('Transaksi berhasil ditambahkan');
+    }
+    return;
+  }
+
+  if (form.id === 'form-info') {
+    const data = {
+      judul: (fd.get('judul') || '').trim(), kategori: fd.get('kategori'), tanggal: fd.get('tanggal'),
+      waktu: fd.get('waktu'), lokasi: (fd.get('lokasi') || '').trim(), deskripsi: (fd.get('deskripsi') || '').trim()
+    };
+    if (ui.editInfo) {
+      const p = db.pengumuman.find(x => x.id === ui.editInfo);
+      if (p) Object.assign(p, data);
+      ui.editInfo = null; saveDB(); render(); toast('Pengumuman berhasil diperbarui');
+    } else {
+      db.pengumuman.push({ id: uid(), ...data });
+      saveDB(); render(); toast('Pengumuman berhasil ditambahkan');
+    }
+    return;
+  }
+});
+
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeModal(); });
+
+// Sinkronisasi antar tab browser (mis. warga di satu tab, pengurus di tab lain)
+window.addEventListener('storage', ev => {
+  if (ev.key !== STORAGE_KEY) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const d = readLocal();
+  if (d) { db = d; render(); }
+});
+
+render(false);
+initStorage();
+</script>
+</body>
+</html>
